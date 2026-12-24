@@ -2,7 +2,7 @@
 
 ## 1. Purpose, status, and decision labels
 
-This blueprint describes a production-oriented architecture for the approved StayHub MVP and a path for later growth. It is a design document only; no application modules or infrastructure are created here.
+This blueprint describes a production-oriented architecture for the approved StayHub MVP and a path for later growth. The initial project foundation has since been created separately; it contains service scaffolding only and does not implement marketplace behavior.
 
 - **Approved decision** identifies the product and database direction recorded in the root README and [the database design](../database/ERD_DESIGN.md).
 - **Recommended engineering default** identifies a practical implementation choice that can be reviewed during planning.
@@ -426,4 +426,4 @@ Each step should be demonstrated with focused tests and a review checkpoint befo
 - AI, LLM, RAG, and agent features; microservices; native mobile applications; collaborative wishlists; reciprocal reviews; push notifications; separate guest service fees; and additional infrastructure not justified by a verified requirement.
 - A generic transactional outbox or event broker. Reconsider only if a durable existing record cannot support reliable delivery to a new independent integration.
 
-No application code, Django models, migrations, dependencies, database configuration, infrastructure files, or additional tables are created by this blueprint.
+The initial project foundation implements application configuration, empty business-App scaffolds, and the approved custom User model. It does not add the remaining business models, migrations, or additional database tables.

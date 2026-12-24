@@ -17,12 +17,20 @@ ENV/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
+staticfiles/
+media/
+celerybeat-schedule*
 
 # Node.js and React
 node_modules/
 dist/
 build/
 .cache/
+.vite/
+coverage/
+*.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
