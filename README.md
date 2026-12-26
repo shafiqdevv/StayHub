@@ -34,12 +34,12 @@ Requirements: Docker Desktop with Docker Compose, Git, and a copy of the environ
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-docker compose -f infrastructure/docker/compose.yaml up --build
+docker compose --env-file .env -f infrastructure/docker/compose.yaml up --build
 ```
 
-The frontend is available at `http://localhost:5173/`; the backend health check is at `http://localhost:8000/api/v1/health/`. The Compose setup starts PostgreSQL, Redis, Django, the React dev server, a Celery worker, and Celery Beat. It does not run database migrations.
+The frontend is available at `http://localhost:5173/`; the backend health check is at `http://localhost:8000/api/v1/health/`. The Compose setup starts PostgreSQL, Redis, Django, the React dev server, a Celery worker, and Celery Beat. It does not run database migrations. Host-run Django uses `localhost:5433`; Django and Celery inside Compose use `db:5432`.
 
-Stop the stack with `Ctrl+C`, then run `docker compose -f infrastructure/docker/compose.yaml down`. Named database and Redis data volumes are retained.
+Stop the stack with `Ctrl+C`, then run `docker compose --env-file .env -f infrastructure/docker/compose.yaml down`. Named database and Redis data volumes are retained.
 
 The `.env` file is local and ignored by Git. `.env.example` contains development placeholders only; replace them for local use and never use its values as production credentials. Production settings require explicit secrets and deployment-specific configuration.
 

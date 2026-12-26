@@ -82,21 +82,21 @@ A custom Django User model must be established before the first migration.
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
 | `id` | UUID | Primary key | Profile identifier |
-| `user_id` | UUID | Foreign key to `users.id`; unique | Owning user |
+| `user_id` | UUID | Foreign key to `users.id`; unique; Django `CASCADE` on user deletion | Owning user |
 | `phone_number` | String | Not specified | Profile phone number |
 | `profile_photo` | String | Not specified | Profile photo reference |
 | `preferred_language` | String | Not specified | Preferred language |
 | `created_at` | Timestamp | Not specified | Creation time |
 | `updated_at` | Timestamp | Not specified | Last update time |
 
-One user has one profile.
+Every user must have exactly one profile. The supported `create_user` and `create_superuser` manager methods create the User and UserProfile together in one database transaction; no Django signal is used. The OneToOne constraint enforces at most one profile per user, while manager creation provides the exactly-one application invariant. Profiles cannot be deleted independently.
 
 ### `user_roles`
 
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
 | `id` | UUID | Primary key | Role assignment identifier |
-| `user_id` | UUID | Foreign key to `users.id` | User assigned the role |
+| `user_id` | UUID | Foreign key to `users.id`; Django `CASCADE` on user deletion | User assigned the role |
 | `role` | String | Guest or host | Ordinary user role |
 | `created_at` | Timestamp | Not specified | Assignment creation time |
 
@@ -109,27 +109,33 @@ One user may have both Guest and Host roles. Admin and Support access must use D
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
 | `id` | UUID | Primary key | Verification record identifier |
-| `user_id` | UUID | Foreign key to `users.id` | User associated with verification |
-| `contact_type` | String | Not specified | Contact verification type |
+| `user_id` | UUID | Foreign key to `users.id`; Django `CASCADE` on user deletion | User associated with verification |
+| `contact_type` | String | `email` or `phone` | Contact verification type |
+| `challenge_digest` | Binary | Nullable; PostgreSQL check: NULL or exactly 32 bytes | Keyed HMAC-SHA-256 digest; never store the raw OTP |
+| `expires_at` | Timestamp | Required | Challenge expiration time |
+| `attempt_count` | Nonnegative integer | Default 0; maximum 5 | Failed verification attempts |
 | `verified_at` | Timestamp | Nullable | Time verification completed |
-| `created_at` | Timestamp | Not specified | Record creation time |
+| `created_at` | Timestamp | Required | Record creation time |
 
-One user may have multiple contact verification records. Never store raw OTP values.
+One user may have multiple contact verification records. The digest is cleared after successful verification, exhaustion, replacement, contact changes, or expiration when checked. Expiration cleanup is lazy.
+
+### Approved technical decisions
+
+- Generate OTPs securely and store only a keyed HMAC-SHA-256 digest. The HMAC key is a secret and must not be logged or stored in the database.
+- Set challenge lifetime to 10 minutes, allow at most 5 failed attempts, enforce a 60-second resend cooldown, and allow at most 5 issued challenges per hour per user/contact type.
+- Check expiration during verification. If an expired challenge is checked, clear its digest; no proactive expiry cleanup is required.
+- Enforce `challenge_digest IS NULL OR octet_length(challenge_digest) = 32` in PostgreSQL in addition to the application-generated 32-byte digest.
+- Use Django `CASCADE` for the user relationships to `user_profiles`, `user_roles`, and `contact_verifications`. Production account erasure must use an explicit account-erasure workflow, not routine direct deletion. That workflow is not implemented here.
 
 ### Unresolved technical details
 
 - Detailed normalization behavior for internationalized email addresses beyond the recommended trim/lowercase policy.
-- Exact contact verification lifecycle.
-- OTP hashing, expiration, attempt limits, and consumption fields if implemented internally.
 - Account status and email/phone verification behavior.
-- Exact `ON DELETE` policies.
-
-No additional columns or lifecycle fields are implied by these unresolved items.
 
 ### Recommended technical design
 
 - Enforce case-insensitive email uniqueness using the expression index in Database constraints and integrity; normalize by trimming and lowercasing before storage. Keep Django's custom User model as the authentication authority and establish it before the first migration.
-- If OTP verification is implemented internally, generate codes with a cryptographically secure generator and store only a keyed HMAC/digest, never the raw code. Expire and consume each challenge once, cap attempts, rate-limit requests and checks, clear the digest after success/expiry, and never log codes. Keep challenge metadata in `contact_verifications` rather than adding a table; exact fields and lifecycle remain to be finalized.
+- Follow the approved OTP lifecycle above: generate codes securely, store only the keyed HMAC-SHA-256 digest, enforce expiration and attempt/issuance limits, clear digests on the approved lifecycle events, and never log OTP values.
 - Use `is_active` to prevent authentication for disabled accounts. Require email and phone verification for hosts before public listing publication, as specified in Host Verification; do not conflate `is_staff`/`is_superuser` with ordinary guest/host roles.
 
 ## 5. Listings ERD
@@ -834,7 +840,7 @@ Retention durations are not specified here. Apply the action below only for the 
 - Final columns, data types, nullability, and status vocabularies for the conceptual tables; exact `listing_rules` fields; accommodation type and cancellation-policy catalogs; rating scale; notification event/template catalog; and support categories/priorities.
 - Product acceptance of the recommended booking hold defaults (24-hour host response and 15-minute payment hold) and exact state transitions, including cancellation/refund outcomes.
 - Exact event-to-notification mapping and template catalog; the MVP recommendation is no generic polymorphic database reference.
-- Account contact-verification lifecycle and internal OTP fields; verification status transitions/manual review; review editing/publication/moderation workflow; conversation creation uniqueness and attachment/WebSocket policies; wishlist naming uniqueness; and support assignment/dispute lifecycle.
+- Verification status transitions/manual review; review editing/publication/moderation workflow; conversation creation uniqueness and attachment/WebSocket policies; wishlist naming uniqueness; and support assignment/dispute lifecycle.
 - Payment/refund/payout status mapping, refund calculations, supported currencies and rounding policy, and final host payout timing.
 - Whether overlapping availability blocks themselves may overlap.
 - Legal/accounting determination of retention durations, taxes, commission treatment, statutory financial records, privacy/erasure exceptions, and payout timing.

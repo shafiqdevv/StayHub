@@ -6,6 +6,8 @@ environ.Env.read_env(Path(__file__).resolve().parents[3] / ".env")
 
 from .base import *
 
+DATABASES["default"]["PORT"] = env("POSTGRES_PORT", default="5433")
+
 DEBUG = env.bool("DJANGO_DEBUG", default=True)
 SECRET_KEY = env("DJANGO_SECRET_KEY", default="") or (
     "development-only-insecure-key-do-not-deploy"

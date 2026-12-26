@@ -16,6 +16,7 @@ required_environment = (
     "POSTGRES_HOST",
     "REDIS_URL",
     "CELERY_BROKER_URL",
+    "CONTACT_VERIFICATION_HMAC_KEY",
 )
 missing_environment = [
     name for name in required_environment if not os.environ.get(name)
@@ -24,6 +25,12 @@ if missing_environment:
     raise ImproperlyConfigured(
         "Missing required production environment variables: "
         + ", ".join(missing_environment)
+    )
+
+contact_verification_key = os.environ["CONTACT_VERIFICATION_HMAC_KEY"]
+if len(contact_verification_key.encode("utf-8")) < 32:
+    raise ImproperlyConfigured(
+        "CONTACT_VERIFICATION_HMAC_KEY must contain at least 32 bytes."
     )
 
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]

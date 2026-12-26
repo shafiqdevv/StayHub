@@ -1,5 +1,7 @@
 from .base import *
 
+DATABASES["default"]["PORT"] = env("POSTGRES_PORT", default="5433")
+
 DEBUG = False
 SECRET_KEY = "test-only-secret-key"
 CACHES = {

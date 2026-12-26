@@ -75,6 +75,10 @@ DATABASES = {
 }
 
 AUTH_USER_MODEL = "accounts.User"
+AUTHENTICATION_BACKENDS = [
+    "apps.accounts.backends.CaseInsensitiveEmailBackend",
+]
+CONTACT_VERIFICATION_HMAC_KEY = env("CONTACT_VERIFICATION_HMAC_KEY", default="")
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
