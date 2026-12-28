@@ -172,6 +172,15 @@ For simple CRUD with no nontrivial business rule, a serializer and view may use 
 | `support` | Customer support tickets, ticket messages/attachments, status/assignment history, and booking disputes. Refund execution remains in `payments`. |
 | `common` | Shared base classes, small generic utilities, and infrastructure adapters/interfaces. No dedicated database tables or domain policy are approved. |
 
+### Listings implementation boundary
+
+The core `Listing` model and the six remaining database models are implemented
+in the `listings` App: Address, Photo, Amenity, ListingAmenity, Availability
+Block, and ListingRules. The implementation owns persistent Listing data and
+row integrity. It does not include Host Verification, publication services,
+moderation services, APIs, or archival workflows. Status lifecycle and
+publication eligibility remain future Listings service responsibilities.
+
 ### Dependency rules
 
 - `common` has no dependency on business Apps. Business Apps may depend on `common`.

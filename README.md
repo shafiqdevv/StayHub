@@ -162,7 +162,7 @@ The Compose setup starts PostgreSQL, Redis, Django, the React development server
 
 ### Database Migrations
 
-Docker Compose does not automatically apply database migrations. The Accounts initial migration has been applied successfully. Apply subsequent migrations using the backend service, as described in the backend documentation.
+Docker Compose does not automatically apply database migrations. Accounts migration `0001_initial` and Listings migrations `0001_initial`, `0002_amenity_availabilityblock_listingaddress_and_more`, `0003_remove_amenity_amenities_slug_nonempty_and_more`, and `0004_listingphoto_listing_photos_storage_key_no_backslash` are applied through the Django migration command. Apply subsequent migrations using the backend service, as described in the backend documentation.
 
 ### Stop the Development Environment
 

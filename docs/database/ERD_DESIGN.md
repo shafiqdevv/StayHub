@@ -148,105 +148,174 @@ One user may have multiple contact verification records. The digest is cleared a
 
 ### `listings`
 
+**Implementation status:** The core `Listing` model is implemented. Address, photo,
+amenity, availability, rules, publication, and Host Verification models/services
+remain outside the current implementation scope.
+
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
 | `id` | UUID | Primary key | Listing identifier |
-| `host_id` | UUID | Foreign key to `users.id` | Listing host |
+| `host_id` | UUID | Foreign key to `users.id`; `PROTECT` | Listing host |
 | `title` | VARCHAR(255) | Not specified | Listing title |
 | `description` | TEXT | Not specified | Listing description |
-| `accommodation_type` | VARCHAR | Not specified | Accommodation type |
-| `status` | VARCHAR | One of the approved listing statuses below | Listing review/publication status |
-| `booking_mode` | VARCHAR | One of the approved booking modes below | Booking mode |
+| `accommodation_type` | VARCHAR(32) | Nullable; approved value check | Accommodation type |
+| `status` | VARCHAR(32) | Non-null; approved value check | Listing review/publication status |
+| `booking_mode` | VARCHAR(16) | Nullable; approved value check | Booking mode |
 | `max_guests` | SMALLINT | Not specified | Maximum guest count |
 | `bedrooms` | SMALLINT | Not specified | Bedroom count |
 | `beds` | SMALLINT | Not specified | Bed count |
-| `bathrooms` | DECIMAL | Not specified | Bathroom quantity |
-| `nightly_price` | DECIMAL | Not specified | Nightly price; do not use FLOAT |
-| `currency` | CHAR(3) | Not specified | Currency code |
-| `cancellation_policy` | VARCHAR | Not specified | Cancellation policy |
-| `created_at` | TIMESTAMP | Not specified | Creation time |
-| `updated_at` | TIMESTAMP | Not specified | Last update time |
+| `bathrooms` | NUMERIC(4,1) | Nullable; nonnegative; 0.5 increments | Bathroom quantity |
+| `nightly_price` | NUMERIC(20,6) | Nullable; nonnegative; do not use FLOAT | Nightly price |
+| `currency` | CHAR(3) | Nullable; EUR default; uppercase three-letter shape | Currency code |
+| `cancellation_policy` | VARCHAR(32) | Nullable; approved value check | Cancellation policy |
+| `created_at` | TIMESTAMPTZ | Non-null | Creation time |
+| `updated_at` | TIMESTAMPTZ | Non-null | Last update time |
+| `archived_at` | TIMESTAMPTZ | Nullable | Listing archival timestamp |
 
 **Listing statuses:** `draft`, `pending_review`, `approved`, `rejected`, `suspended`.
 
 **Booking modes:** `instant`, `request`.
 
-Use DECIMAL, not FLOAT, for monetary values.
+**Accommodation types:** `apartment`, `house`, `villa`, `private_room`,
+`shared_room`, `cabin`, `guesthouse`, `unique_stays`.
+
+**Cancellation policies:** `flexible`, `moderate`, `strict`.
+
+Use NUMERIC, not FLOAT, for monetary values. EUR is the France-first default
+currency, but the actual supported-currency policy remains unresolved.
+
+The core table permits incomplete Draft Listings. Numeric constraints apply
+only when a numeric value is provided. It has no database completeness
+constraint and does not implement publication, Host Verification, moderation,
+or archival workflows. `archived_at` represents archive state only; it is
+separate from Listing status.
 
 ### `listing_addresses`
+
+**Implementation status:** Implemented as `ListingAddress`.
 
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
 | `id` | UUID | Primary key | Address identifier |
-| `listing_id` | UUID | Foreign key to `listings.id`; unique | Associated listing |
-| `country` | VARCHAR | Not specified | Country |
-| `city` | VARCHAR | Not specified | City |
-| `postal_code` | VARCHAR | Not specified | Postal code |
-| `street_address` | VARCHAR | Not specified | Street address |
-| `latitude` | DECIMAL | Not specified | Latitude |
-| `longitude` | DECIMAL | Not specified | Longitude |
+| `listing_id` | UUID | Foreign key to `listings.id`; unique; CASCADE | Associated listing |
+| `country` | CHAR(2) | Nullable; FR default; uppercase ASCII shape | Country |
+| `city` | VARCHAR(120) | Nullable for Draft | City |
+| `postal_code` | VARCHAR(20) | Nullable for Draft | Postal code |
+| `street_address` | VARCHAR(255) | Nullable for Draft | Street address |
+| `latitude` | NUMERIC(9,6) | Nullable; paired with longitude; [-90,90] | Latitude |
+| `longitude` | NUMERIC(9,6) | Nullable; paired with latitude; [-180,180] | Longitude |
+| `created_at` | TIMESTAMPTZ | Non-null | Creation time |
+| `updated_at` | TIMESTAMPTZ | Non-null | Last update time |
 
 One listing has one address.
+Publication completeness and public-address privacy remain future service
+responsibilities. Exact street address and coordinates are not to be exposed
+publicly before the approved booking state.
 
 ### `listing_photos`
+
+**Implementation status:** Implemented as `ListingPhoto`; private storage-key
+integration is not yet connected to a provider.
 
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
 | `id` | UUID | Primary key | Photo identifier |
-| `listing_id` | UUID | Foreign key to `listings.id` | Associated listing |
-| `image_url` | VARCHAR | Not specified | Image URL |
-| `caption` | VARCHAR | Not specified | Photo caption |
-| `display_order` | INTEGER | Not specified | Display ordering value |
-| `is_cover` | BOOLEAN | Not specified | Whether this is the cover photo |
-| `created_at` | TIMESTAMP | Not specified | Creation time |
+| `listing_id` | UUID | Foreign key to `listings.id`; CASCADE | Associated listing |
+| `storage_key` | VARCHAR(512) | Non-null; relative private object key | Private storage reference |
+| `caption` | VARCHAR(255) | Nullable | Photo caption |
+| `display_order` | INTEGER | Nonnegative; default 0 | Display ordering value |
+| `is_cover` | BOOLEAN | Default false | Whether this is the cover photo |
+| `mime_type` | VARCHAR(127) | Nullable | Optional MIME metadata |
+| `byte_size` | INTEGER | Nullable; nonnegative | Optional byte size |
+| `width` | INTEGER | Nullable; positive | Optional width |
+| `height` | INTEGER | Nullable; positive | Optional height |
+| `created_at` | TIMESTAMPTZ | Non-null | Creation time |
+| `updated_at` | TIMESTAMPTZ | Non-null | Last update time |
 
 One listing may have multiple photos. Only one photo per listing may be marked as the cover photo. The recommended database backstop is a partial unique index on the listing reference for rows where `is_cover = TRUE` (see Database constraints and integrity).
+At least five photos and exactly one cover are future publication requirements,
+not database completeness constraints. Signed URLs, upload validation,
+orphan cleanup, and cover replacement remain future responsibilities.
 
 ### `amenities`
+
+**Implementation status:** Implemented as `Amenity`.
 
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
 | `id` | UUID | Primary key | Amenity identifier |
-| `name` | VARCHAR | Unique | Amenity name |
-| `category` | VARCHAR | Not specified | Amenity category |
-| `icon` | VARCHAR | Not specified | Icon reference |
+| `name` | VARCHAR(120) | Unique; non-empty | Amenity name |
+| `slug` | VARCHAR(120) | Unique; non-empty | Stable catalog identifier |
+| `category` | VARCHAR(64) | Non-empty | Amenity category |
+| `icon` | VARCHAR(512) | Nullable | Icon reference |
+| `is_active` | BOOLEAN | Non-null; default true | Catalog availability |
+| `created_at` | TIMESTAMPTZ | Non-null | Creation time |
+| `updated_at` | TIMESTAMPTZ | Non-null | Last update time |
 
-Amenities are reusable across listings.
+Amenities are reusable across listings and administrator-managed.
+Deactivation does not remove existing Listing associations.
 
 ### `listing_amenities`
+
+**Implementation status:** Implemented as `ListingAmenity`.
 
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
 | `id` | UUID | Primary key | Listing-amenity association identifier |
-| `listing_id` | UUID | Foreign key to `listings.id` | Associated listing |
-| `amenity_id` | UUID | Foreign key to `amenities.id` | Associated amenity |
+| `listing_id` | UUID | Foreign key to `listings.id`; CASCADE | Associated listing |
+| `amenity_id` | UUID | Foreign key to `amenities.id`; PROTECT | Associated amenity |
 
 **Unique constraint:** (`listing_id`, `amenity_id`).
 
 ### `availability_blocks`
 
+**Implementation status:** Implemented as `AvailabilityBlock`. PostgreSQL
+`btree_gist` and an immediate Listing/date exclusion constraint prohibit
+overlapping blocks for the same Listing.
+
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
 | `id` | UUID | Primary key | Availability block identifier |
-| `listing_id` | UUID | Foreign key to `listings.id` | Associated listing |
-| `start_date` | DATE | Not specified | Start of unavailable period |
-| `end_date` | DATE | Must be later than `start_date` | End of unavailable period |
-| `reason` | VARCHAR | Not specified | Reason for unavailability |
-| `created_at` | TIMESTAMP | Not specified | Creation time |
+| `listing_id` | UUID | Foreign key to `listings.id`; CASCADE | Associated listing |
+| `start_date` | DATE | Required | Start of unavailable period |
+| `end_date` | DATE | Required; later than start_date | End of unavailable period |
+| `reason` | VARCHAR(64) | Nullable | Optional reason |
+| `created_at` | TIMESTAMPTZ | Non-null | Creation time |
+| `updated_at` | TIMESTAMPTZ | Non-null | Last update time |
 
-Availability blocks represent unavailable periods. Whether two availability blocks may overlap remains unresolved; reservation/block conflicts are handled by the shared listing-lock protocol below.
+Availability blocks represent unavailable periods. Overlapping blocks for
+the same Listing are prohibited by the PostgreSQL exclusion constraint.
+Reservation/block conflicts will be handled by the shared Listing-row lock
+protocol in the future Bookings implementation.
 
 ### `listing_rules`
 
-This table is part of the approved Listings ERD. Its exact columns remain unresolved and are intentionally not specified here.
+**Implementation status:** Implemented as `ListingRules`.
+
+| Field | Type | Nullability / constraints | Description |
+| --- | --- | --- | --- |
+| `id` | UUID | Primary key | Rules identifier |
+| `listing_id` | UUID | Foreign key to `listings.id`; unique; CASCADE | Associated listing |
+| `check_in_time` | TIME | Nullable; paired with check-out | Local check-in time |
+| `check_out_time` | TIME | Nullable; paired with check-in | Local check-out time |
+| `min_nights` | SMALLINT | Non-null; default 1; >=1 | Minimum stay |
+| `max_nights` | SMALLINT | Nullable; >= min_nights | Maximum stay |
+| `pets_allowed` | BOOLEAN | Non-null; default false | Pet policy |
+| `smoking_allowed` | BOOLEAN | Non-null; default false | Smoking policy |
+| `events_allowed` | BOOLEAN | Non-null; default false | Party/event policy |
+| `children_allowed` | BOOLEAN | Non-null; default true | Children policy |
+| `infants_allowed` | BOOLEAN | Non-null; default true | Infant policy |
+| `additional_rules` | TEXT | Nullable; non-empty text only | Additional house rules |
+| `created_at` | TIMESTAMPTZ | Non-null | Creation time |
+| `updated_at` | TIMESTAMPTZ | Non-null | Last update time |
+
+The Listing Rules model is intentionally limited to the fields above. Times
+are local accommodation times rather than UTC timestamps.
 
 ### Unresolved technical details
 
-- Exact `listing_rules` fields.
-- Exact accommodation type choices.
-- Exact cancellation policy implementation.
-- Whether overlapping availability blocks themselves may overlap; reservation-versus-block conflicts use the locked service protocol described in Bookings.
-- Exact `ON DELETE` policies.
+- Remaining cross-domain `ON DELETE` policies for future dependent models.
+- Retention and hard-purge policy for Listing-owned historical media and addresses.
 
 No additional fields or behavior are implied by these unresolved items.
 
@@ -837,12 +906,11 @@ Retention durations are not specified here. Apply the action below only for the 
 
 ### Remaining blockers for field-level schema approval
 
-- Final columns, data types, nullability, and status vocabularies for the conceptual tables; exact `listing_rules` fields; accommodation type and cancellation-policy catalogs; rating scale; notification event/template catalog; and support categories/priorities.
+- Final columns, data types, and status vocabularies for remaining conceptual tables; rating scale; notification event/template catalog; and support categories/priorities.
 - Product acceptance of the recommended booking hold defaults (24-hour host response and 15-minute payment hold) and exact state transitions, including cancellation/refund outcomes.
 - Exact event-to-notification mapping and template catalog; the MVP recommendation is no generic polymorphic database reference.
 - Verification status transitions/manual review; review editing/publication/moderation workflow; conversation creation uniqueness and attachment/WebSocket policies; wishlist naming uniqueness; and support assignment/dispute lifecycle.
 - Payment/refund/payout status mapping, refund calculations, supported currencies and rounding policy, and final host payout timing.
-- Whether overlapping availability blocks themselves may overlap.
 - Legal/accounting determination of retention durations, taxes, commission treatment, statutory financial records, privacy/erasure exceptions, and payout timing.
 - Provider/country validation for Stripe/Stripe Connect and selection of a delegated KYC provider.
 - Confirm that production PostgreSQL supports `btree_gist` installation and deferred constraint triggers under the deployment role.
