@@ -265,6 +265,10 @@ class Listing(models.Model):
                 ),
                 name="listings_nightly_price_nonnegative",
             ),
+            models.UniqueConstraint(
+                fields=("id", "host"),
+                name="listings_id_host_uq",
+            ),
         )
 
     def clean(self):

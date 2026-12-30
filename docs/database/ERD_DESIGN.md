@@ -529,65 +529,57 @@ Secure money representation is an approved architectural requirement. The recomm
 
 ## 8. Host Verification ERD
 
-**Status: Approved table set and business rules; detailed schema and workflow remain unresolved.**
+**Status: Six-table database layer implemented. Provider integration and workflow services remain out of scope.**
 
 **Django App:** `host_verification`
 
-**Responsibility:** Host identity verification, business verification, accommodation authorization, and verification lifecycle.
+**Responsibility:** Persist host identity, professional-host business and per-listing authority verification attempts, supporting document references, and immutable status history.
 
-### Approved tables
+### Implemented schema
+
+All six tables use UUID primary keys and timezone-aware timestamps. Case, check, listing, and audit subject references use `PROTECT`; child attempts and historical records are retained. The app does not store raw identity numbers, dates of birth, provider payloads, or document bytes.
 
 #### `host_verification_cases`
 
-Represents a host verification case and references the host user. Exact columns and data types are unresolved.
+References the host user and stores `host_kind` (`individual` or `professional`), an opaque professional `business_subject_key`, the trusted host-classification review timestamp and reviewer, case status, submission/verification/closure timestamps, and creation/update timestamps. A partial unique constraint permits one current case per host; rejected, expired, revoked, and withdrawn cases remain as history and permit a replacement.
+
+Case statuses: `draft`, `submitted`, `in_review`, `action_required`, `verified`, `rejected`, `expired`, `revoked`, and `withdrawn`. Database checks constrain valid status/kind values and timestamp/business-key consistency. A verified case requires reviewed host classification.
 
 #### `identity_verification_checks`
 
-Stores identity verification checks and references the verification case. Exact columns and data types are unresolved.
+Stores numbered identity-check attempts for a case. Attempts include status, decision source, opaque provider identifiers and sequence metadata, outcome/failure codes, requested/decision/validity timestamps, optional reviewer, and audit timestamps. Provider fields are nullable because no provider is selected. A partial unique constraint allows one active/current attempt per case; provider references/events and attempt numbers are unique where present.
 
 #### `business_verifications`
 
-Stores professional host or business verification records and references the verification case. Exact columns and data types are unresolved.
+Stores numbered business-check attempts for professional cases, with the same check metadata as identity checks plus the opaque case business-subject key. A composite foreign key binds each attempt to its case's subject. Business checks are required for professional hosts; individual cases cannot carry a business subject.
 
 #### `verification_documents`
 
-Stores verification document references and references the related verification case or check. The recommended canonical relationship is to the verification case; exact columns remain unresolved.
+Stores a case-owned private object-storage key, optional 32-byte content digest, purpose (`identity`, `business`, `listing_authority`, or `supporting`), document status, media type, positive byte size, upload/review/retention/deletion timestamps, and optional uploader. The model validates storage-key shape; deletion clears the key and records a deletion timestamp. Document bytes are not stored in PostgreSQL. Admin metadata viewing requires the explicit `view_verification_document` permission and does not display the storage key or digest.
 
 #### `listing_authorization_checks`
 
-Stores checks confirming the host's authority to list an accommodation and references the verification case and listing. Exact columns and data types are unresolved.
+Stores numbered authority-check attempts for one case, listing, and responsible host, plus authority basis and common check metadata. Composite PostgreSQL foreign keys require the case host, check host, and listing host to match. A partial unique constraint permits only one current attempt per listing; expired or revoked attempts do not permanently block replacement.
 
 #### `verification_status_history`
 
-Records verification status changes and references the verification case. Exact columns and data types are unresolved.
+Stores UUID, case, subject type and optional typed subject reference, event type, previous/new status, optional reason code, optional actor, and creation timestamp. Checks bind each subject reference to the same case. Django application methods reject update/delete, and a PostgreSQL trigger rejects direct SQL update/delete.
 
-### Approved business rules
+### Constraints, lifecycle, and security
 
-- Email and phone verification are required.
-- Identity verification is required for hosts.
-- Professional hosts may require business verification.
-- Hosts must demonstrate authority to list accommodations.
-- Payout account ownership must be verified.
-- Delegated KYC providers are preferred.
-- Anti-fraud review must be supported.
-- Host verification is separate from ordinary user roles.
+- Identity checks apply to every host; business checks apply to professional hosts; authority checks are separate for each listing. Email and phone verification remain in Accounts. Payout-account verification remains outside this module.
+- Check statuses are `pending`, `in_review`, `action_required`, `verified`, `rejected`, `expired`, `revoked`, `failed`, and `superseded`. Document statuses are `uploaded`, `quarantined`, `accepted`, `rejected`, and `deleted`. Checks constrain valid status, attempt number, provider metadata, and status/timestamp combinations.
+- Partial uniqueness is status-based and does not use a time-dependent index predicate. Eligibility must compare `valid_until` with the current timestamp. When a verified check expires, the future workflow service must lock the relevant case/listing, set the prior attempt to `expired` with a decision timestamp, append status history, and then create a replacement attempt in the same transaction.
+- A database composite foreign key enforces case/listing host equality for authority checks. The cross-domain service must also recheck host role, case classification, current email/phone state, required identity/business checks, listing-specific authority, revocation, and current expiry before granting eligibility.
+- `APPROVED` Listing status alone does not grant bookability. Listing approval/reinstatement consumes a fail-closed verification interface; public availability and booking eligibility require a separate cross-domain decision and are not implemented here.
+- The history actor FK uses native PostgreSQL `ON DELETE SET NULL`. Its trigger permits only the nested FK actor-nulling update after the referenced user is gone and only if every other history column is unchanged. Ordinary SQL actor erasure, all other updates, and deletes fail. History remains present after actor deletion. Host deletion is separately protected by the case FK; data-retention/privacy obligations must be resolved before host-account deletion is supported.
+- Manual reviews must use explicit staff permissions in the future workflow/API layer. This database phase does not implement a provider, provider callbacks, workflow services, APIs, co-host support, or payout verification.
 
-### Unresolved technical details
+### Next-phase transaction and product decisions
 
-- KYC provider selection.
-- Document storage and retention policies.
-- Verification status transitions.
-- Manual review workflow.
-- Exact `ON DELETE` policies.
-
-### Recommended technical design
-
-- Keep verification cases owned by a host user; identity checks, optional professional/business verification, listing authorization checks, and status history remain children of the verification case. A listing authorization check also references its listing. Do not copy identity documents into StayHub if a delegated provider's token, result, and audit reference are sufficient.
-- Make `verification_documents` reference the verification case as its canonical owner rather than a generic polymorphic case-or-check target. The document's purpose/check association can be validated through the case's related check in the service layer. Store the document reference, not unnecessary raw identity data.
-- A listing is publicly bookable only when its listing status is `approved` and the host has verified email and phone, passed required identity checks, passed business verification when applicable, and passed the listing-specific authority check. Enforce this in the publish/booking service transaction across the Listings and Host Verification records; a row-local `CHECK` cannot validate another app's records. If required verification is revoked, the recommended action is to remove the listing from public booking until the checks pass again.
-- Verify payout-account ownership before any payout, as a separate Payments gate. This does not replace host identity or listing authorization.
-- Prefer a delegated KYC provider, subject to provider/country validation. Store only necessary provider references, outcome, timestamps, and review metadata. Store documents only where necessary, encrypted in private object storage with tightly restricted access and a defined short retention/appeal/legal-hold policy. Do not store raw OTPs or unnecessary identity data.
-- Use a documented verification state transition policy and append status changes to `verification_status_history`. Manual anti-fraud review must be possible; provider results alone do not override a pending manual review.
+- Future state-changing services must use `transaction.atomic()`, lock the case before its checks, and use a consistent case → check/document lock order. Listing authority and Listings state changes must lock the Listing before the authority attempt, then recheck state and eligibility before commit. External provider calls must remain outside long database transactions; persist and audit their results in a short transaction.
+- The verification adapter consumed by Listings must expose only fail-closed identity and listing-authority eligibility results; no provider payload or identity evidence crosses the boundary.
+- Provider selection/availability, document retention and deletion policy, exact review permissions and workflow transitions, trusted-host classification policy, and handling/deletion of a host account with retained verification history remain explicit future decisions. No French legal requirements or provider capabilities are assumed here.
 
 ## 9. Reviews ERD
 

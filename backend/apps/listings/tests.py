@@ -202,6 +202,7 @@ class ListingModelTests(TestCase):
                 "listings_beds_nonnegative",
                 "listings_bathrooms_nonnegative",
                 "listings_nightly_price_nonnegative",
+                "listings_id_host_uq",
             },
         )
         self.assertEqual(
