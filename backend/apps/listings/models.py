@@ -113,6 +113,10 @@ class Listing(models.Model):
 
     class Meta:
         db_table = "listings"
+        permissions = (
+            ("moderate_listing", "Can approve or reject listings"),
+            ("suspend_listing", "Can suspend or reinstate listings"),
+        )
         indexes = (
             models.Index(
                 fields=("host", "status"),
@@ -295,6 +299,181 @@ class Listing(models.Model):
             raise ValidationError(
                 {"nightly_price": "Nightly price must be zero or greater."}
             )
+
+
+class ListingStatusHistoryQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise TypeError("Listing status history is append-only.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        del objs, fields, batch_size
+        raise TypeError("Listing status history is append-only.")
+
+    def delete(self):
+        raise TypeError("Listing status history cannot be deleted.")
+
+
+class ListingStatusHistoryManager(
+    models.Manager.from_queryset(ListingStatusHistoryQuerySet)
+):
+    pass
+
+
+class ListingStatusHistory(models.Model):
+    class Action(models.TextChoices):
+        CREATED = "created", "Created"
+        SUBMITTED = "submitted", "Submitted"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        SUSPENDED = "suspended", "Suspended"
+        REINSTATED = "reinstated", "Reinstated"
+        ARCHIVED = "archived", "Archived"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    listing = models.ForeignKey(
+        Listing,
+        on_delete=models.CASCADE,
+        related_name="status_history",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.DO_NOTHING,
+        related_name="listing_status_actions",
+        null=True,
+        blank=True,
+    )
+    action = models.CharField(max_length=16, choices=Action.choices)
+    previous_status = models.CharField(
+        max_length=32,
+        choices=ListingStatus.choices,
+        null=True,
+        blank=True,
+    )
+    new_status = models.CharField(max_length=32, choices=ListingStatus.choices)
+    reason = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = ListingStatusHistoryManager()
+
+    class Meta:
+        db_table = "listing_status_history"
+        indexes = (
+            models.Index(
+                fields=("listing", "created_at"),
+                name="lsh_listing_created_idx",
+            ),
+            models.Index(
+                fields=("action", "created_at"),
+                name="lsh_action_created_idx",
+            ),
+        )
+        constraints = (
+            models.CheckConstraint(
+                condition=models.Q(
+                    action__in=(
+                        "created",
+                        "submitted",
+                        "approved",
+                        "rejected",
+                        "suspended",
+                        "reinstated",
+                        "archived",
+                    )
+                ),
+                name="listing_status_hist_action_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(previous_status__isnull=True)
+                    | models.Q(previous_status__in=ListingStatus.values)
+                ),
+                name="listing_status_hist_previous_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(new_status__in=ListingStatus.values),
+                name="listing_status_hist_new_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(reason__isnull=True)
+                    | (
+                        ~models.Q(reason="")
+                        & ~models.Q(reason__regex=r"^\s*$")
+                    )
+                ),
+                name="listing_status_hist_reason_nonempty",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(action__in=("rejected", "suspended"))
+                    | (
+                        models.Q(reason__isnull=False)
+                        & ~models.Q(reason="")
+                        & ~models.Q(reason__regex=r"^\s*$")
+                    )
+                ),
+                name="lsh_reason_required",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (
+                        models.Q(action="created")
+                        & models.Q(previous_status__isnull=True)
+                        & models.Q(new_status=ListingStatus.DRAFT)
+                    )
+                    | (
+                        models.Q(action="submitted")
+                        & models.Q(
+                            previous_status__in=(
+                                ListingStatus.DRAFT,
+                                ListingStatus.REJECTED,
+                            )
+                        )
+                        & models.Q(new_status=ListingStatus.PENDING_REVIEW)
+                    )
+                    | (
+                        models.Q(action="approved")
+                        & models.Q(previous_status=ListingStatus.PENDING_REVIEW)
+                        & models.Q(new_status=ListingStatus.APPROVED)
+                    )
+                    | (
+                        models.Q(action="rejected")
+                        & models.Q(previous_status=ListingStatus.PENDING_REVIEW)
+                        & models.Q(new_status=ListingStatus.REJECTED)
+                    )
+                    | (
+                        models.Q(action="suspended")
+                        & models.Q(previous_status=ListingStatus.APPROVED)
+                        & models.Q(new_status=ListingStatus.SUSPENDED)
+                    )
+                    | (
+                        models.Q(action="reinstated")
+                        & models.Q(previous_status=ListingStatus.SUSPENDED)
+                        & models.Q(new_status=ListingStatus.APPROVED)
+                    )
+                    | (
+                        models.Q(action="archived")
+                        & models.Q(
+                            previous_status__in=(
+                                ListingStatus.DRAFT,
+                                ListingStatus.REJECTED,
+                            )
+                        )
+                        & models.Q(previous_status=models.F("new_status"))
+                    )
+                ),
+                name="lsh_transition_valid",
+            ),
+        )
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise TypeError("Listing status history is append-only.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, using=None, keep_parents=False):
+        del using, keep_parents
+        raise TypeError("Listing status history cannot be deleted.")
 
 
 def validate_object_storage_key(value):

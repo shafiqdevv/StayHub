@@ -177,9 +177,11 @@ For simple CRUD with no nontrivial business rule, a serializer and view may use 
 The core `Listing` model and the six remaining database models are implemented
 in the `listings` App: Address, Photo, Amenity, ListingAmenity, Availability
 Block, and ListingRules. The implementation owns persistent Listing data and
-row integrity. It does not include Host Verification, publication services,
-moderation services, APIs, or archival workflows. Status lifecycle and
-publication eligibility remain future Listings service responsibilities.
+row integrity. The Listings App also owns service-layer editing, publication
+completeness validation, moderation transitions, archival, and append-only
+status history. API endpoints and Host Verification remain separate work.
+Approval records a moderation decision only; public bookability also depends
+on the applicable host identity and listing-authority checks and booking rules.
 
 ### Dependency rules
 

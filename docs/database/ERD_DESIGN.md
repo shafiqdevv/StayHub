@@ -148,9 +148,12 @@ One user may have multiple contact verification records. The digest is cleared a
 
 ### `listings`
 
-**Implementation status:** The core `Listing` model is implemented. Address, photo,
-amenity, availability, rules, publication, and Host Verification models/services
-remain outside the current implementation scope.
+**Implementation status:** The Listing and related address, photo, amenity,
+availability, and rules models are implemented. Listings services enforce draft
+editing, publication completeness, moderation transitions, suspension,
+reinstatement, and archival. Host Verification remains a separate domain; its
+current Listings boundary fails closed until an implementation can confirm
+both host identity and listing authority.
 
 | Field | Type | Nullability / constraints | Description |
 | --- | --- | --- | --- |
@@ -181,14 +184,78 @@ remain outside the current implementation scope.
 
 **Cancellation policies:** `flexible`, `moderate`, `strict`.
 
-Use NUMERIC, not FLOAT, for monetary values. EUR is the France-first default
-currency, but the actual supported-currency policy remains unresolved.
+Use NUMERIC, not FLOAT, for monetary values. The Listing currency field
+remains extensible, while the centralized publication configuration currently
+permits EUR only for the France launch.
 
 The core table permits incomplete Draft Listings. Numeric constraints apply
-only when a numeric value is provided. It has no database completeness
-constraint and does not implement publication, Host Verification, moderation,
-or archival workflows. `archived_at` represents archive state only; it is
-separate from Listing status.
+only when a numeric value is provided; publication completeness is validated
+by the Listings service and is not a database completeness constraint.
+`archived_at` represents archive state only; it is separate from Listing
+status.
+
+The Listings service permits these status transitions:
+
+| From | To | Action |
+| --- | --- | --- |
+| `draft` or `rejected` | `pending_review` | Host submits a complete listing |
+| `pending_review` | `approved` | Authorized staff approves after identity and listing-authority verification |
+| `pending_review` | `rejected` | Authorized staff rejects with a nonempty reason |
+| `approved` | `suspended` | Authorized staff suspends with a nonempty reason |
+| `suspended` | `approved` | Authorized staff reinstates after identity and listing-authority verification |
+
+Hosts may edit only their own `draft` or `rejected` listings. Edits to rejected
+listings leave them rejected until resubmission. Hosts may archive their own
+draft or rejected listings; archival sets `archived_at` without changing
+status. Archived listings cannot be edited or submitted. Approval alone does
+not make a listing bookable; booking eligibility must also enforce current
+host verification, listing authority, and booking-domain rules.
+
+Submission requires title, description, accommodation type, booking mode,
+capacity, bedroom/bed/bathroom details, a strictly positive nightly price,
+EUR currency for the initial France launch, cancellation policy, a complete
+country/city/postal-code/street address, valid listing rules, at least five
+valid photos, and exactly one cover photo. Coordinates remain optional.
+Drafts may have missing or incomplete pricing. Existing database constraints
+continue to allow zero price values and zero where permitted for bedroom, bed,
+and bathroom quantities; publication validation applies only the stricter
+positive price rule.
+
+### `listing_status_history`
+
+An append-only audit record is created in the same transaction as each draft
+creation, submission, moderation decision, suspension, reinstatement, or
+archival action. A draft creation has a null previous status; archival records
+the unchanged status in both status columns because `archived_at` represents
+the archive state.
+
+| Field | Type | Nullability / constraints | Description |
+| --- | --- | --- | --- |
+| `id` | UUID | Primary key | History identifier |
+| `listing_id` | UUID | Foreign key to `listings.id`; CASCADE | Listing |
+| `actor_id` | UUID | Nullable; `SET_NULL` on user deletion | User who performed the action |
+| `action` | VARCHAR(16) | Required; approved action value | Recorded operation |
+| `previous_status` | VARCHAR(32) | Nullable; approved status value | Status before the operation |
+| `new_status` | VARCHAR(32) | Required; approved status value | Status after the operation |
+| `reason` | TEXT | Nullable; nonempty when present | Moderation/archive reason |
+| `created_at` | TIMESTAMPTZ | Non-null | Event time |
+
+The database constrains action/status values, valid action-specific transitions,
+and mandatory rejection/suspension reasons. Indexes support listing history
+ordered by time and action/time queries.
+Application writes are append-only; Django Admin is read-only for this model.
+PostgreSQL also rejects direct updates and deletes. Actor references use a
+native database `ON DELETE SET NULL` foreign-key action. The trigger permits
+the resulting nested referential-action update only when the referenced user
+row is gone, `actor_id` alone changes to NULL, and PostgreSQL reports nested
+trigger execution. Ordinary SQL cannot null an actor reference while its user
+row still exists. The Django model uses `DO_NOTHING` so its deletion collector
+does not issue an indistinguishable application-level update; the database
+foreign key performs actor redaction during supported Django user deletion.
+Other account foreign keys may independently prohibit direct SQL user deletion.
+Downgrading to migration 0007 restores its stricter history trigger and
+non-cascading actor foreign key; user deletion then fails closed until
+migration 0008 is reapplied. The migration is reversible.
 
 ### `listing_addresses`
 
