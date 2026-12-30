@@ -179,7 +179,9 @@ in the `listings` App: Address, Photo, Amenity, ListingAmenity, Availability
 Block, and ListingRules. The implementation owns persistent Listing data and
 row integrity. The Listings App also owns service-layer editing, publication
 completeness validation, moderation transitions, archival, and append-only
-status history. API endpoints and Host Verification remain separate work.
+status history. A versioned DRF API under `/api/v1/listings/` and
+`/api/v1/staff/listings/` is an adapter to those services; it does not duplicate
+transition or ownership rules. Host Verification remains a separate domain.
 Approval records a moderation decision only; public bookability also depends
 on the applicable host identity and listing-authority checks and booking rules.
 
